@@ -7,8 +7,7 @@ export function installDevConsoleFilter() {
   const patterns = [
     /Unrecognized feature:/i, // 'vr', 'ambient-light-sensor', 'battery'
     /allow-scripts and allow-same-origin/i, // iframe sandbox warning
-    /api\.lovable\.dev\/projects\/.+\/collaborators/i, // 405 from platform
-    /\/_sandbox\/dev-server/i, // CORS to sandbox dev server
+    // removed Lovable-specific filters
     /connect\.facebook\.net/i, // blocked by client
     /\/ingest\/e\//i, // external analytics 500
   ];
