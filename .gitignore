@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Hardhat local build
+/hardhat/node_modules/
+/hardhat/cache/
+/hardhat/artifacts/
+/hardhat/typechain-types/

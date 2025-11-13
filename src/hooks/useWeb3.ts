@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { BrowserProvider, Contract, parseEther, formatEther } from "ethers";
 import { toast } from "sonner";
+import BlockLuckyAbi from "@/abi/BlockLucky.json";
 
 // Utilitaire pour récupérer l'adresse du contrat selon le réseau courant
 const getContractAddress = (chainIdHexOrNum: string | number) => {
@@ -46,6 +47,7 @@ export const useWeb3 = () => {
   const [account, setAccount] = useState<string | null>(null);
   const [provider, setProvider] = useState<BrowserProvider | null>(null);
   const [balance, setBalance] = useState<string>("0");
+  const [chainIdStr, setChainIdStr] = useState<string>("");
 
   useEffect(() => {
     checkIfWalletIsConnected();
@@ -84,6 +86,7 @@ export const useWeb3 = () => {
         try {
           const chainIdHex: string = await provider.send("eth_chainId", []);
           const idStr = normalizeChainId(chainIdHex);
+          setChainIdStr(idStr);
           await provider.getBlockNumber();
           toast.message(`Connecté au réseau ${formatChainName(idStr)} (chainId ${idStr})`);
         } catch (rpcErr) {
@@ -93,6 +96,20 @@ export const useWeb3 = () => {
       }
     } catch (error) {
       console.error("Error checking wallet connection:", error);
+    }
+  };
+
+  const debugContractInfo = async () => {
+    if (!provider) return null;
+    const cid = chainIdStr || normalizeChainId(await provider.send("eth_chainId", []));
+    const addr = getContractAddress(cid) as string | null;
+    if (!addr) return { chainId: cid, address: "", hasCode: false };
+    try {
+      const code = await provider.getCode(addr);
+      const hasCode = !!code && code !== "0x";
+      return { chainId: cid, address: addr, hasCode };
+    } catch {
+      return { chainId: cid, address: addr, hasCode: false };
     }
   };
 
@@ -141,6 +158,7 @@ export const useWeb3 = () => {
       try {
         const chainIdHex: string = await provider.send("eth_chainId", []);
         const idStr = normalizeChainId(chainIdHex);
+        setChainIdStr(idStr);
         await provider.getBlockNumber();
         toast.message(`Connecté au réseau ${formatChainName(idStr)} (chainId ${idStr})`);
       } catch (rpcErr) {
@@ -189,8 +207,6 @@ export const useWeb3 = () => {
       setProvider(providerInstance);
       const signer = await providerInstance.getSigner();
 
-      const totalPriceStr = (quantity * pricePerTicket).toFixed(6);
-
       // Résoudre l'adresse du contrat selon le réseau courant
       const chainIdHex: string = await providerInstance.send("eth_chainId", []);
       const contractAddress = getContractAddress(chainIdHex);
@@ -200,16 +216,27 @@ export const useWeb3 = () => {
         return { success: false };
       }
 
-      toast.info("Confirmation de la transaction dans MetaMask...");
+      // Ensure contract exists on this chain
+      const code = await providerInstance.getCode(contractAddress);
+      if (!code || code === "0x") {
+        const idStr = normalizeChainId(chainIdHex);
+        toast.error(`Contrat introuvable à ${contractAddress} sur ${formatChainName(idStr)} (chainId ${idStr}).`);
+        toast.message(`Déployez le contrat sur ce réseau et définissez VITE_CONTRACT_ADDRESS_${idStr}.`);
+        return { success: false };
+      }
 
-      const tx = await signer.sendTransaction({
-        to: contractAddress,
-        value: parseEther(totalPriceStr),
-      });
+      const contract = new Contract(contractAddress, BlockLuckyAbi, signer);
+      const onChainTicketPrice = await contract.ticketPrice();
+      const unitPriceEth = formatEther(onChainTicketPrice);
+      toast.info(`Prix du ticket: ${unitPriceEth} ETH. Confirmation dans MetaMask...`);
 
-      toast.info("Transaction en cours...");
+      for (let i = 0; i < quantity; i++) {
+        const tx = await contract.buyTicket({ value: onChainTicketPrice });
+        toast.info(`Transaction ${i + 1}/${quantity} en cours...`);
+        await tx.wait();
+      }
 
-      const receipt = await tx.wait();
+      const receipt = { status: 1, hash: "" } as any;
 
       if (receipt?.status === 1) {
         await updateBalance(currentAccount);
@@ -235,6 +262,101 @@ export const useWeb3 = () => {
         }
       }
       return { success: false, error };
+    }
+  };
+
+  const getLotteryContract = async (withSigner: boolean) => {
+    if (!provider) return null;
+    const cid = chainIdStr || normalizeChainId(await provider.send("eth_chainId", []));
+    const addr = getContractAddress(cid);
+    if (!addr) return null;
+    // Verify contract is deployed on this chain
+    try {
+      const code = await provider.getCode(addr as string);
+      if (!code || code === "0x") {
+        toast.error(`Aucun contrat déployé à l'adresse ${addr} sur ${formatChainName(cid)} (chainId ${cid}).`);
+        toast.message(`Configurez VITE_CONTRACT_ADDRESS_${cid} avec l'adresse correcte, ou déployez le contrat sur ce réseau.`);
+        return null;
+      }
+    } catch (e) {
+      // ignore; handled by later calls
+    }
+    const signerOrProvider = withSigner ? await provider.getSigner() : provider;
+    return new Contract(addr, BlockLuckyAbi, signerOrProvider);
+  };
+
+  const readOwner = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return null;
+    return await c.owner();
+  };
+
+  const readTicketPrice = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return null;
+    return await c.ticketPrice();
+  };
+
+  const readState = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return null;
+    return await c.state();
+  };
+
+  const readTimes = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return null;
+    const start = await c.lotteryStartTime();
+    const duration = await c.lotteryDuration();
+    return { start, duration };
+  };
+
+  const readPlayers = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return [] as string[];
+    return await c.getPlayers();
+  };
+
+  const readPoolBalance = async () => {
+    const c = await getLotteryContract(false);
+    if (!c) return null;
+    try {
+      return await c.getBalance();
+    } catch {
+      const addr = await c.getAddress();
+      return provider?.getBalance(addr) ?? null;
+    }
+  };
+
+  const startLottery = async () => {
+    try {
+      if (!provider) return { success: false };
+      const c = await getLotteryContract(true);
+      if (!c) return { success: false };
+      const tx = await c.startLottery();
+      toast.info("Démarrage de la loterie...");
+      await tx.wait();
+      toast.success("Loterie démarrée");
+      return { success: true };
+    } catch (error: any) {
+      toast.error(error?.message || "Échec du démarrage");
+      return { success: false };
+    }
+  };
+
+  const pickWinner = async () => {
+    try {
+      if (!provider) return { success: false };
+      const c = await getLotteryContract(true);
+      if (!c) return { success: false };
+      const tx = await c.pickWinner();
+      toast.info("Tirage en cours...");
+      await tx.wait();
+      toast.success("Gagnant sélectionné");
+      return { success: true };
+    } catch (error: any) {
+      toast.error(error?.message || "Échec du tirage");
+      return { success: false };
     }
   };
 
@@ -282,5 +404,14 @@ export const useWeb3 = () => {
     switchAccount,
     buyTickets,
     updateBalance: () => account && updateBalance(account),
+    readOwner,
+    readTicketPrice,
+    readState,
+    readTimes,
+    readPlayers,
+    readPoolBalance,
+    startLottery,
+    pickWinner,
+    debugContractInfo,
   };
 };
