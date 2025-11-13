@@ -1,73 +1,93 @@
-# Welcome to your Lovable project
+# BlockLucky — EtherBay Lottery
 
-## Project info
+Application React + Vite pour interagir avec le smart contract BlockLucky (loterie simple avec états, timer et tirage du gagnant). Le dépôt contient aussi un sous‑dossier Hardhat pour déployer et tester en local.
 
-**URL**: https://lovable.dev/projects/b904ed49-edc4-4f72-9606-952afd28094b
+## Stack
+- Vite + React + TypeScript
+- TailwindCSS + shadcn/ui
+- ethers v6
+- Hardhat (déploiement local)
 
-## How can I edit this code?
+## Pré‑requis
+- Node.js 18+
+- MetaMask (réseau Localhost 8545)
 
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/b904ed49-edc4-4f72-9606-952afd28094b) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+## Installation (dApp)
+```bash
+npm install
 npm run dev
 ```
+La dApp démarre sur http://localhost:5173
 
-**Edit a file directly in GitHub**
+## Variables d’environnement (.env)
+Créer un fichier `.env` à la racine du projet avec au minimum:
+```
+VITE_CONTRACT_ADDRESS_31337=0x...
+```
+Optionnel:
+```
+VITE_PUBLIC_RPC_URL=...
+```
+La dApp résout l’adresse du contrat par chainId (31337 pour Hardhat). Le header affiche l’adresse et si le code est présent (code: OK/NONE).
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## Déploiement local (Hardhat)
+Dans `hardhat/` se trouve un projet minimal pour déployer en local.
 
-**Use GitHub Codespaces**
+Installer les dépendances:
+```bash
+cd hardhat
+npm install
+```
+Lancer le nœud:
+```bash
+npx hardhat node
+```
+Déployer sur localhost:
+```bash
+npx hardhat run scripts/deploy.ts --network localhost
+```
+Copier l’adresse retournée dans `.env` (à la racine):
+```
+VITE_CONTRACT_ADDRESS_31337=0xAdresseDuDéploiement
+```
+Relancer la dApp (`npm run dev`).
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## MetaMask
+- Réseau: Localhost 8545 (ChainId 31337)
+- Importer une clé privée affichée par `npx hardhat node` si besoin (comptes avec 10000 ETH, en local uniquement)
 
-## What technologies are used for this project?
+## Utilisation
+- Connecter MetaMask sur Localhost 8545.
+- Header:
+  - Start: démarre la loterie (CLOSED → OPEN).
+  - Pick: tire le gagnant après expiration (OPEN, chrono écoulé, ≥1 joueur).
+  - End: fermeture d’urgence (emergencyWithdraw) pour repasser CLOSED.
+  - Affiche l’état courant, un compte à rebours pendant OPEN, et le nombre de joueurs.
+- Achat de tickets: la dApp envoie exactement `ticketPrice()` on‑chain.
 
-This project is built with:
+## Contrat — BlockLucky (résumé)
+- États: CLOSED, OPEN, CALCULATING_WINNER
+- Fonctions:
+  - `startLottery()` — owner, ouvre un nouveau tour
+  - `buyTicket()` payable — achat pendant OPEN, avant `start + duration`
+  - `pickWinner(uint256 _seed)` — owner, après expiration et s’il y a ≥1 joueur
+  - `emergencyWithdraw()` — owner, ferme le tour et remet CLOSED
+  - Lectures: `ticketPrice()`, `lotteryStartTime()`, `lotteryDuration()`, `state()`, `getPlayers()`, `getBalance()`
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## Dépannage
+- “code: NONE” dans le header
+  - Mauvaise adresse ou contrat non déployé sur ce réseau. Mettre à jour `.env`, redémarrer la dApp, vérifier que le nœud tourne.
+- Achat refuse (revert)
+  - Vérifier que state = OPEN et que le chrono n’est pas expiré.
+- Pick refuse (revert)
+  - Conditions requises: state = OPEN, chrono écoulé, joueurs ≥ 1, owner connecté.
+- MetaMask “User rejected request”
+  - Relancer l’action et valider la popup, vérifier le réseau.
 
-## How can I deploy this project?
+## Scripts utiles (Hardhat)
+- Lancer le nœud: `npx hardhat node`
+- Déployer local: `npx hardhat run scripts/deploy.ts --network localhost`
+- Console: `npx hardhat console --network localhost`
 
-Simply open [Lovable](https://lovable.dev/projects/b904ed49-edc4-4f72-9606-952afd28094b) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+## Licence
+MIT
